@@ -5,7 +5,9 @@
  * （wj / redpacket / pop / planet / jvcore / jti2 / jti / jnsvote / jns / flyingj / airdrop），
  * 交易详情页「输入数据」可在「原始数据 ←→ ABI 解码」之间切换。
  *
- * v2 的 ABI 已经全在 `src/contracts/toolbox.ts`（12 个合约，含 jnsdaov / cryptojunks / timelock / multisig）。
+ * v2 的 ABI 已经全在 `src/contracts/toolbox.ts`（含 jnsdaov / cryptojunks / timelock / multisig /
+ * 节点PoS / 投票权PoS / JNSDAO多签 / ecofund1 / JTI2Config）。**不要在这里写死合约数量**——
+ * 数量随 toolbox 增长，写死过一次（「12 份 ABI」）就在 P5-6 补 5 个合约后过期了。
  * 本模块把它们聚合成一张「4 字节选择器 → 解码器」索引，用 viem 的 `decodeFunctionData` 解。
  *
  * 设计要点：

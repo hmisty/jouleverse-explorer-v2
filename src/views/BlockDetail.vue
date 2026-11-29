@@ -182,7 +182,7 @@ const extraDataDecoded = computed(() => decodeHexToText(block.value?.extraData))
 const extraDataText = computed(() => extraDataDecoded.value.text)
 const extraDataBytes = computed(() => extraDataDecoded.value.bytes)
 
-// B2：地址 → 可读标签（纯前端本地映射，来自 toolbox.ts 12 个合约）
+// B2：地址 → 可读标签（纯前端本地映射，来自 toolbox.ts 注册表）
 const contractLabelMap: Record<string, string> = {}
 for (const c of toolboxContracts) {
   contractLabelMap[c.address.toLowerCase()] = c.name

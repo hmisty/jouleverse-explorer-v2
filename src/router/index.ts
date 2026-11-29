@@ -55,6 +55,11 @@ const routes = [
     component: MerkleProofGenerator
   },
   {
+    path: '/tools/custom',
+    name: 'customAbi',
+    component: () => import('../views/CustomAbi.vue')
+  },
+  {
     path: '/jnsvote',
     name: 'jnsvote',
     component: JNSVote

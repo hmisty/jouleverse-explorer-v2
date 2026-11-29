@@ -4,7 +4,7 @@
  * v1 `app/scripts/misc/deployments.js:406` 用部署清单把已知合约地址翻成中文 tag，
  * 交易/区块详情页的「从 / 至」显示成可读名字而不是裸地址。
  *
- * v2 的权威地址来源是 `src/contracts/toolbox.ts`（12 个已注册合约），
+ * v2 的权威地址来源是 `src/contracts/toolbox.ts`（全部已注册合约），
  * 这里只做「地址 → 名称」纯映射，不引 RPC、不引 DOM，便于单测。
  *
  * ⚠️ 与 v1 的差异（有意）：v1 的 tag 是「JNS合约」「红包」这类短名，

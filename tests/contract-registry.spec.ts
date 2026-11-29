@@ -23,8 +23,12 @@ async function render(component = Registry) {
 it('复用全部本地合约、分类、地址链接和工具入口', async () => {
   const { w, router } = await render()
   expect(w.findAll('[data-contract]')).toHaveLength(toolboxContracts.length)
-  expect(w.text()).toContain('核心合约（4）')
-  expect(w.text()).toContain('生态合约（8）')
+  // 分组数字跟着 toolboxContracts 走，不写死——P5-6 补 5 个合约时旧断言（4/8）直接过期，
+  // 而它过期的方式是「测试红」而不是「页面错」，说明这种断言本就该由数据推导。
+  const coreCount = toolboxContracts.filter(c => c.category === 'core').length
+  const ecoCount = toolboxContracts.filter(c => c.category === 'eco').length
+  expect(w.text()).toContain(`核心合约（${coreCount}）`)
+  expect(w.text()).toContain(`生态合约（${ecoCount}）`)
   for (const c of toolboxContracts) {
     const card = w.get(`[data-contract="${c.key}"]`)
     expect(card.text()).toContain(c.name)

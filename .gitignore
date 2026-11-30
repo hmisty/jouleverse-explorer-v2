@@ -46,3 +46,9 @@ tsconfig.tsbuildinfo
 
 # 基线门禁产物（scripts/check-test-baseline.ts）
 .test-artifacts
+
+# solc 官方二进制缓存（scripts/verify-contracts-reproduce.mjs 用，约 80MB，不入库）
+.solc-cache
+
+# solc 官方二进制（scripts/fetch-soljson.mjs 下载，约 80MB，不入库）
+public/solc/

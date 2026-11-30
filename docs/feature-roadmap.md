@@ -188,9 +188,22 @@
 | **P5-3 JNS 对等** | `/#/did/:name` DID 页；打赏 endorse（1/2/5/10 + 手动 ≤100 WJ）；owner-only mint 入口 | 1–1.5 天 | ⏳ 待开工 |
 | **P5-4 CryptoJunks** | 全量浏览页：supply 状态 / 分页（100 一页）/ 铭文墙 / 标注说明 / 静态统计表 | 1–1.5 天 | ⏳ 待开工 |
 | **P5-5 链上红包** | 创建（总额 ≤2000 WJ、≤500 个、WJ 授权）+ 红包信息 + 抢（幸运数字 + JTI 资格）+ 复制 | 1.5–2 天 | ⏳ 待开工 |
-| **P5-6 工具集对等** | 合约工具补**事件查询/订阅面板**；补 6 个缺失合约注册（`节点PoS` / `投票权PoS` / `CJDAO多签` / `Timelock0` / `JTI2Config` / `ecofund1`）；**自定义 ABI 交互**（`/tools/custom`）并下线 `contractx` 外链 | 2–3 天 | ⏳ 待开工 |
-| **P5-7 合约验证** | 地址页合约源码展示 + solc Web Worker 编译比对（版本/optimizer/evmVersion 取自部署清单），复现 v1 的 `exactMatch / partialMatch` | 2–3 天 | ⏳ 待开工 |
+| **P5-6 工具集对等** | 合约工具补**事件查询/订阅面板**；补 **5** 个缺失合约注册（`节点PoS` / `投票权PoS` / `JTI2Config` / `JNSDAO多签` / `ecofund1`；**不含** `CJDAO多签` / `Timelock0`——v1 里已注释，见对等清单 §二 G 纠错注）；**自定义 ABI 交互**（`/tools/custom`）并下线 `contractx` 外链 | 2–3 天 | ✅ 完成（PR #106） |
+| **P5-7 合约验证** | 合约源码 + solc 编译比对（版本/optimizer/evmVersion 取自部署清单），并正确处理 **immutable 槽位**（v1 未处理，会误报失败） | 2–3 天 | 🟡 主体完成（逻辑层 + UI + 全量实测 18/18） |
 | **P5-8 切换就绪** | 全量回归 + v1/v2 双跑逐页对照 + 切换方案（301/302 + 公告） | 1–2 天 | ⏳ 待开工 |
+
+**P5-7 已完成项（2026-11-30）**：
+
+- ✅ 纯逻辑层（`src/utils/bytecode-verification.ts`）：CBOR 元数据剥离 / 字节码比对 / 相似度，40 条用例
+- ✅ 部署清单 19 条（`src/contracts/deployment-manifest.ts`）+ v1 源码 18 份（`public/contracts/`），41 条对照用例
+- ✅ **immutable 槽位判定**（`src/utils/contract-reproducibility.ts`）：用 solc 的 `immutableReferences` 剔除部署时写入的槽位，18 条用例
+- ✅ 浏览器端编译（`src/utils/solc-compile.ts` + `src/workers/solc.worker.ts` + `solc-worker-client.ts`）：Worker 串行队列、版本核对、超时清理，10 条用例
+- ✅ `/contracts` 页接入「用源码验证合约」面板（`ContractSourceVerify.vue`）
+- ✅ `scripts/verify-contracts-reproduce.mjs`：19 份清单全量核查脚本；`scripts/fetch-soljson.mjs` 下载官方编译器
+- ✅ **实测结论：18/18 可编译合约均可复现链上代码**（1 exact / 1 immutable-only / 16 metadata-only），
+  `genesis`（0.4.18）无 soljson 按预期跳过。详见 [`docs/contract-verification-2026-11-30.md`](./contract-verification-2026-11-30.md)
+- ⏳ 未做：`genesis` / 0.4.18 支持；「源码与链上确实不一致」的真实样本（当前 19 个全部可复现，
+  mismatch 分支只有单元测试覆盖）
 
 **P5-1 已完成项（2026-11-20）**：
 
@@ -291,12 +304,12 @@
 | 全局搜索输入解析 | `tests/search-resolve.spec.ts` 30 条（JNS/HEX/B32/交易/区块号五类 + 无法识别 + 帮助示例自校验）。抽自 `Home.vue handleSearch` 内联分支，改为 `src/utils/search-resolve.ts` 纯函数。修了两个真 bug：① 40 位全数字地址被 `/^\d+$/` 抢走当区块号；② 无法识别时静默 `push('/block/<乱码>')` | ✅ 已合入 | PR #95 |
 | **交易详情四项对等** | 按 `docs/v1-parity-checklist.md` §2.3·C 补 v1 的四个字段：① 区块哈希行（`receipt.blockHash ?? tx.blockHash`，可点进区块页）② 地址标签（`src/utils/address-label.ts`，复用 `toolbox.ts` 12 合约注册表，11 条用例含大小写/空白/未注册不误判）③ ABI 解码切换（`src/utils/abi-decode.ts`，按 4 字节选择器索引 12 份 ABI 后 `viem.decodeFunctionData`，14 条用例含碰撞兜底与解不出返回 null）④ 双单位 Gas 价格与手续费（`src/utils/amount-dual.ts`，`1 J = 1e9 Gwei`，21 条用例含 2^53 精度边界）。另 `src/utils/add-chain.ts` 一键添加主网（EIP-3085 + EIP-3326，切换优先失败再添加，20 条用例覆盖 4902/4001/无钱包） | 🟡 待合入 | 本 PR |
 | **测试基线一致性门禁** | 治「基线腐烂」第三次复发：`docs/feature-roadmap.md` 的用例数**从未绑定任何会失败的检查**，靠自觉维护，于是 11-10 落后 231 条 / 11-11 落后 238 条 / 11-16 落后 4 条。新增 `scripts/check-test-baseline.ts`：实跑 vitest（JSON reporter）+ node:test（TAP reporter），把 vitest passed / files、node:test passed、合计、以及「计数口径提醒」行的三个数字逐项与文档比对，任一不等即 EXIT 1；测试自身有失败也拒绝给绿灯；文档自身不自洽（合计 ≠ 两项之和）同样拦。配套 `tests/test-baseline-gate.spec.ts` 15 条（正向 3 / 解析失败负向 4 / 数字不符负向 6 / 产物格式负向 2） | ✅ 已合入 | 本 PR |
-**当前基线**（`explorer-v2` 分支 `02c7563`（#89 合入后），2026-11-20 实测）：`npm run build` EXIT 0 / `vitest run` **427 passed**（32 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **430** 条）。
+**当前基线**（`feat/1130-daily` 分支（P5-7 合约验证），2026-11-30 实测）：`npm run build` EXIT 0 / `vitest run` **536 passed**（36 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **539** 条）。
 
 > 基线演进：13（PR #51~#54 前）→ **22**（PR #56 theme store 9 条）→ **29**（PR #62 gov-pending-ids 7 条）→ **209**（PR #69 路线图检查器 + 之前各批用例）→ **260**（PR #75 前实测，20 files）→ **267**（PR #77 roadmap-status 7 条，21 files）→ **272**（PR #76 路由可达性净增 2 条 + 部署基线冻结 3 条，22 files）→ **276**（PR #87 补 `tests/jnsvote-guide.spec.ts` 4 条，23 files）→ **290**（`tests/revert-decode.spec.ts` 14 条，24 files）→ **314**（区块详情页对等：`tests/block-detail.spec.ts` 18 条 + `tests/block-detail-view.spec.ts` 6 条，26 files）→ **344**（全局搜索输入解析：`tests/search-resolve.spec.ts` 30 条，27 files）→ **359**（基线门禁 `tests/test-baseline-gate.spec.ts` 15 条，28 files）→ **427**（交易详情四项对等 + 一键添加主网：`tests/address-label.spec.ts` 11 + `tests/abi-decode.spec.ts` 14 + `tests/amount-dual.spec.ts` 21 + `tests/add-chain.spec.ts` 22，32 files）。
 > 上表各项现全部为「已合入」。**2026-10-30 这批（#57/#58/#56/#59）与 2026-11-03 这批（#60/#61/#62）均已全部 merge**；#76 与 #77 于 2026-11-13 合入，#87 于 2026-11-15 合入，#90/#91/#93/#94/#95 于 2026-11-20 合入；open PR 仅剩 **#78**（维持不合入，待作者在独立 repo 落地自持地址表/可安装/补 LICENSE）。
 >
-> ⚠️ 计数口径提醒：`npm test` = vitest **427** + node:test 3 = **430 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
+> ⚠️ 计数口径提醒：`npm test` = vitest **536** + node:test 3 = **539 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
 > ✅ **本行已由 `scripts/check-test-baseline.ts` 强制守护**（2026-11-16 起）。此前它无任何会失败的检查绑定，只能靠自觉，先后腐烂三次（11-10 落后 231 条、11-11 落后 238 条、11-16 落后 4 条）。现规则有牙齿：数字不符 CI 直接红，`npm run check:baseline` 本地可复现。
 
 **两条必须记住的规则**：

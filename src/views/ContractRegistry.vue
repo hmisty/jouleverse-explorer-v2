@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { NInput, NTag } from 'naive-ui'
 import { JvHashText, JvPageState } from '../design-system'
 import ContractDeployment from '../components/ContractDeployment.vue'
+import ContractSourceVerify from '../components/ContractSourceVerify.vue'
 import { toolboxContracts } from '../contracts/toolbox'
 
 const search = ref('')
@@ -33,6 +34,7 @@ const count = computed(() => groups.value.reduce((sum, group) => sum + group.con
           <p>{{ contract.tag }}</p>
           <JvHashText :value="contract.address" type="address" :truncate="0" />
           <ContractDeployment :address="contract.address" />
+          <ContractSourceVerify :address="contract.address" />
           <RouterLink class="tool-link" :to="`/tools/contract/${contract.key}`">打开工具 →</RouterLink>
         </article>
       </div>

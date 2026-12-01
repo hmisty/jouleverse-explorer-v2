@@ -9,6 +9,12 @@
 //
 // 值语义：bigint 参与运算时转 number（展示类指标可接受；超大数精度场景勿用算术），
 // 非数值运算（字符串拼接、比较、bool）保持原类型。
+//
+// 求值语义要点（2026-12-01 修）：
+//   `?:` / `&&` / `||` 必须**惰性求值**——被放弃的分支不能让整条表达式报错。
+//   否则 `$n ? 1 : $n.x` 这种守卫写法完全失去意义（对非对象取属性会先抛），
+//   而交易工具页的 pin 表达式正是靠守卫避开「未就绪 / 空值」的字段。
+//   实现上先建 AST、再按需求值，不能边解析边求值。
 
 export type PinValue = number | string | boolean | bigint | PinValue[] | { [k: string]: PinValue }
 
@@ -96,7 +102,19 @@ function tokenize(src: string): Token[] {
   return tokens
 }
 
-// ---------- Parser (递归下降) ----------
+// ---------- AST ----------
+
+type Node =
+  | { kind: 'lit'; value: number | string | boolean }
+  | { kind: 'var'; name: string }
+  | { kind: 'now' }
+  | { kind: 'index'; target: Node; index: Node }
+  | { kind: 'prop'; target: Node; name: string }
+  | { kind: 'unary'; op: '!' | '-'; operand: Node }
+  | { kind: 'binary'; op: string; left: Node; right: Node }
+  | { kind: 'ternary'; cond: Node; then: Node; else: Node }
+
+// ---------- Parser (递归下降，产出 AST) ----------
 
 class Parser {
   private pos = 0
@@ -112,169 +130,222 @@ class Parser {
   private next(): Token {
     return this.tokens[this.pos++]
   }
+  private peekOp(): string | null {
+    const t = this.peek()
+    return t.type === 'op' ? t.value : null
+  }
   private expectOp(v: string) {
     const t = this.next()
     if (t.type !== 'op' || t.value !== v) throw new Error(`pin 表达式语法错误: 期望 "${v}"`)
   }
 
-  parse(): PinValue {
-    return this.ternary()
+  parse(): Node {
+    const node = this.ternary()
+    // 词法分析到 eof 就结束，但语法层面必须消费完全部 token：
+    // 否则 `1 2` 这种「看着像表达式、实际漏了运算符」的写法会被静默截断成 1。
+    if (this.peek().type !== 'eof') throw new Error('pin 表达式: 存在多余的内容')
+    return node
   }
 
-  private ternary(): PinValue {
+  private ternary(): Node {
     const cond = this.or()
-    if (this.peek().type === 'op' && (this.peek() as { value: string }).value === '?') {
+    if (this.peekOp() === '?') {
       this.next()
       const a = this.ternary()
       this.expectOp(':')
       const b = this.ternary()
-      return truthy(cond) ? a : b
+      return { kind: 'ternary', cond, then: a, else: b }
     }
     return cond
   }
 
-  private or(): PinValue {
+  private or(): Node {
     let left = this.and()
-    while (this.peek().type === 'op' && (this.peek() as { value: string }).value === '||') {
+    while (this.peekOp() === '||') {
       this.next()
-      const right = this.and()
-      left = truthy(left) || truthy(right)
+      left = { kind: 'binary', op: '||', left, right: this.and() }
     }
     return left
   }
 
-  private and(): PinValue {
+  private and(): Node {
     let left = this.equality()
-    while (this.peek().type === 'op' && (this.peek() as { value: string }).value === '&&') {
+    while (this.peekOp() === '&&') {
       this.next()
-      const right = this.equality()
-      left = truthy(left) && truthy(right)
+      left = { kind: 'binary', op: '&&', left, right: this.equality() }
     }
     return left
   }
 
-  private equality(): PinValue {
+  private equality(): Node {
     let left = this.relational()
     for (;;) {
-      const t = this.peek()
-      if (t.type === 'op' && (t.value === '==' || t.value === '!=')) {
+      const op = this.peekOp()
+      if (op === '==' || op === '!=') {
         this.next()
-        const right = this.relational()
-        left = t.value === '==' ? looseEq(left, right) : !looseEq(left, right)
+        left = { kind: 'binary', op, left, right: this.relational() }
       } else return left
     }
   }
 
-  private relational(): PinValue {
+  private relational(): Node {
     let left = this.additive()
     for (;;) {
-      const t = this.peek()
-      if (t.type === 'op' && ['<', '<=', '>', '>='].includes(t.value)) {
+      const op = this.peekOp()
+      if (op && ['<', '<=', '>', '>='].includes(op)) {
         this.next()
-        const right = this.additive()
-        const l = toNum(left)
-        const r = toNum(right)
-        switch (t.value) {
-          case '<': left = l < r; break
-          case '<=': left = l <= r; break
-          case '>': left = l > r; break
-          case '>=': left = l >= r; break
-        }
+        left = { kind: 'binary', op, left, right: this.additive() }
       } else return left
     }
   }
 
-  private additive(): PinValue {
+  private additive(): Node {
     let left = this.multiplicative()
     for (;;) {
-      const t = this.peek()
-      if (t.type === 'op' && (t.value === '+' || t.value === '-')) {
+      const op = this.peekOp()
+      if (op === '+' || op === '-') {
         this.next()
-        const right = this.multiplicative()
-        if (t.value === '+') {
-          if (typeof left === 'string' || typeof right === 'string') left = `${left}${right}`
-          else left = toNum(left) + toNum(right)
-        } else left = toNum(left) - toNum(right)
+        left = { kind: 'binary', op, left, right: this.multiplicative() }
       } else return left
     }
   }
 
-  private multiplicative(): PinValue {
+  private multiplicative(): Node {
     let left = this.unary()
     for (;;) {
-      const t = this.peek()
-      if (t.type === 'op' && ['*', '/', '%'].includes(t.value)) {
+      const op = this.peekOp()
+      if (op && ['*', '/', '%'].includes(op)) {
         this.next()
-        const right = this.unary()
-        const l = toNum(left)
-        const r = toNum(right)
-        if (t.value === '*') left = l * r
-        else if (t.value === '/') left = r === 0 ? NaN : l / r
-        else left = r === 0 ? NaN : l % r
+        left = { kind: 'binary', op, left, right: this.unary() }
       } else return left
     }
   }
 
-  private unary(): PinValue {
-    const t = this.peek()
-    if (t.type === 'op' && (t.value === '!' || t.value === '-')) {
+  private unary(): Node {
+    const op = this.peekOp()
+    if (op === '!' || op === '-') {
       this.next()
-      const v = this.unary()
-      return t.value === '!' ? !truthy(v) : -toNum(v)
+      return { kind: 'unary', op, operand: this.unary() }
     }
     return this.postfix()
   }
 
-  private postfix(): PinValue {
-    let v = this.primary()
+  private postfix(): Node {
+    let node = this.primary()
     for (;;) {
-      const t = this.peek()
-      if (t.type === 'op' && t.value === '[') {
+      const op = this.peekOp()
+      if (op === '[') {
         this.next()
-        const idx = this.additive()
+        const index = this.additive()
         this.expectOp(']')
-        const arr = v as unknown
-        if (Array.isArray(arr)) v = arr[Math.trunc(toNum(idx))] as PinValue
-        else throw new Error('pin 表达式: 对非数组取值 [n]')
-      } else if (t.type === 'op' && t.value === '.') {
+        node = { kind: 'index', target: node, index }
+      } else if (op === '.') {
         this.next()
         const nameTok = this.next()
         if (nameTok.type !== 'ident') throw new Error('pin 表达式: . 后需跟属性名')
-        const obj = v as unknown
-        if (obj && typeof obj === 'object') v = (obj as Record<string, PinValue>)[nameTok.name]
-        else throw new Error('pin 表达式: 对非对象取属性')
-      } else return v
+        node = { kind: 'prop', target: node, name: nameTok.name }
+      } else return node
     }
   }
 
-  private primary(): PinValue {
+  private primary(): Node {
     const t = this.next()
     switch (t.type) {
-      case 'num': return t.value
-      case 'str': return t.value
-      case 'var': {
-        const env = this.env
-        if (!(t.name in env)) throw new Error(`pin 表达式: 未定义的引用 $${t.name}`)
-        return env[t.name]
-      }
+      case 'num': return { kind: 'lit', value: t.value }
+      case 'str': return { kind: 'lit', value: t.value }
+      case 'var': return { kind: 'var', name: t.name }
       case 'ident':
-        if (t.name === 'true') return true
-        if (t.name === 'false') return false
-        if (t.name === 'now') return Date.now() / 1000
+        if (t.name === 'true') return { kind: 'lit', value: true }
+        if (t.name === 'false') return { kind: 'lit', value: false }
+        if (t.name === 'now') return { kind: 'now' }
         throw new Error(`pin 表达式: 未知标识符 "${t.name}"`)
       case 'op':
         if (t.value === '(') {
-          const v = this.ternary()
+          const node = this.ternary()
           this.expectOp(')')
-          return v
+          return node
         }
         throw new Error(`pin 表达式: 意外的 "${t.value}"`)
       default:
         throw new Error('pin 表达式: 语法错误')
     }
   }
+}
 
-  env: PinEnv = {}
+// ---------- Evaluator (惰性) ----------
+
+function evaluate(node: Node, env: PinEnv): PinValue {
+  switch (node.kind) {
+    case 'lit': return node.value
+    case 'now': return Date.now() / 1000
+    case 'var': {
+      if (!(node.name in env)) throw new Error(`pin 表达式: 未定义的引用 $${node.name}`)
+      return env[node.name]
+    }
+    case 'index': {
+      const target = evaluate(node.target, env)
+      if (!Array.isArray(target)) throw new Error('pin 表达式: 对非数组取值 [n]')
+      const idx = Math.trunc(toNum(evaluate(node.index, env)))
+      return target[idx] as PinValue
+    }
+    case 'prop': {
+      const target = evaluate(node.target, env)
+      if (!target || typeof target !== 'object' || Array.isArray(target)) {
+        throw new Error('pin 表达式: 对非对象取属性')
+      }
+      return (target as Record<string, PinValue>)[node.name]
+    }
+    case 'unary': {
+      const v = evaluate(node.operand, env)
+      return node.op === '!' ? !truthy(v) : -toNum(v)
+    }
+    case 'ternary':
+      return truthy(evaluate(node.cond, env)) ? evaluate(node.then, env) : evaluate(node.else, env)
+    case 'binary': {
+      // 短路：右侧在被短路时**不得**求值（否则 $ok && $missing 会抛错）
+      if (node.op === '&&') {
+        if (!truthy(evaluate(node.left, env))) return false
+        return truthy(evaluate(node.right, env))
+      }
+      if (node.op === '||') {
+        if (truthy(evaluate(node.left, env))) return true
+        return truthy(evaluate(node.right, env))
+      }
+      const left = evaluate(node.left, env)
+      const right = evaluate(node.right, env)
+      switch (node.op) {
+        case '+':
+          if (typeof left === 'string' || typeof right === 'string') return `${left}${right}`
+          return toNum(left) + toNum(right)
+        case '-': return toNum(left) - toNum(right)
+        case '*': {
+          const r = toNum(right)
+          return toNum(left) * r
+        }
+        case '/': {
+          const r = toNum(right)
+          return r === 0 ? NaN : toNum(left) / r
+        }
+        case '%': {
+          const r = toNum(right)
+          return r === 0 ? NaN : toNum(left) % r
+        }
+        case '==': return looseEq(left, right)
+        case '!=': return !looseEq(left, right)
+        default: {
+          const l = toNum(left)
+          const r = toNum(right)
+          switch (node.op) {
+            case '<': return l < r
+            case '<=': return l <= r
+            case '>': return l > r
+            case '>=': return l >= r
+            default: throw new Error(`pin 表达式: 未知运算符 "${node.op}"`)
+          }
+        }
+      }
+    }
+  }
 }
 
 // ---------- 辅助 ----------
@@ -306,10 +377,8 @@ function looseEq(a: PinValue, b: PinValue): boolean {
 
 /** 求值 pin 表达式；返回原始值（含 bigint，未参与运算时保留） */
 export function evaluatePinExpr(expr: string, env: PinEnv): PinValue {
-  const tokens = tokenize(expr)
-  const parser = new Parser(tokens)
-  parser.env = env
-  return parser.parse()
+  const ast = new Parser(tokenize(expr)).parse()
+  return evaluate(ast, env)
 }
 
 /** 提取表达式里引用的所有 $变量 名（用于依赖排序） */

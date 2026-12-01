@@ -24,6 +24,12 @@ async function verify() {
   result.value = undefined
   try {
     result.value = await verifyDeployment(props.address)
+  } catch {
+    // verifyDeployment 内部已把可预期的失败折成 status:'error'，
+    // 但基线读取等前置步骤仍可能直接抛（RPC 断连、节点返回异常结构）。
+    // 这里必须兜住：否则异常冒到 Vue 全局错误处理，result 保持 undefined，
+    // 用户点完按钮既没结果也没提示，只能看到按钮转一圈回到原样。
+    result.value = { status: 'error' }
   } finally {
     busy.value = false
   }

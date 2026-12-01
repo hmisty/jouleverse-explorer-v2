@@ -1,5 +1,5 @@
 <template>
-  <div class="pin-panel">
+  <div v-if="hasPins" class="pin-panel">
     <div class="pin-head">
       <h3>📌 重点关注</h3>
       <button class="pin-refresh" :disabled="loading" @click="load">
@@ -25,11 +25,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { getPublicClient } from '@wagmi/core'
-import { formatUnits } from 'viem'
 import { config } from '../stores/wallet'
-import { evaluatePinExpr, extractPinRefs, type PinEnv, type PinValue } from '../utils/pinExpr'
+import { evaluatePinExpr, type PinEnv } from '../utils/pinExpr'
+import { coerceArg, fmtValue, needsEnvFlush, toEnvValue, topoSort } from '../utils/pin-panel'
 import type { PinConfig, ToolboxContract } from '../contracts/toolbox'
 
 const props = defineProps<{ contract: ToolboxContract }>()
@@ -47,136 +47,13 @@ interface PinItem {
   condElse?: string
 }
 
+const hasPins = computed(() => (props.contract.pins?.length ?? 0) > 0)
+
 const items = ref<PinItem[]>([])
 const loading = ref(false)
 const updatedAt = ref('')
 
-// ---------- 依赖拓扑排序 ----------
-
-function topoSort(pins: PinConfig[]): PinConfig[] {
-  const byLabel = new Map(pins.map((p) => [p.label, p]))
-  const visited = new Set<string>()
-  const stack = new Set<string>()
-  const order: PinConfig[] = []
-
-  const refsOf = (p: PinConfig): string[] => {
-    const refs = new Set<string>()
-    for (const e of [...(p.args ?? []), p.expr ?? '', p.cond?.expr ?? '']) {
-      for (const r of extractPinRefs(e)) refs.add(r)
-    }
-    return [...refs].filter((r) => byLabel.has(r))
-  }
-
-  const visit = (p: PinConfig) => {
-    if (visited.has(p.label)) return
-    if (stack.has(p.label)) {
-      console.warn(`[PinPanel] 检测到循环依赖: ${p.label}`)
-      return
-    }
-    stack.add(p.label)
-    for (const r of refsOf(p)) {
-      const dep = byLabel.get(r)
-      if (dep) visit(dep)
-    }
-    stack.delete(p.label)
-    visited.add(p.label)
-    order.push(p)
-  }
-
-  for (const p of pins) visit(p)
-  return order
-}
-
-// ---------- 链上值 → 表达式环境 ----------
-
-function toEnvValue(v: unknown): PinValue {
-  if (typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') return v
-  if (Array.isArray(v)) return v.map(toEnvValue)
-  if (v && typeof v === 'object') {
-    const o: Record<string, PinValue> = {}
-    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (/^\d+$/.test(k)) continue // 跳过元组数字键
-      o[k] = toEnvValue(val)
-    }
-    return o
-  }
-  return String(v)
-}
-
-// ---------- 展示格式化 ----------
-
-function fmtValue(v: PinValue, format: PinConfig['format']): string {
-  switch (format) {
-    case 'number':
-      return Number(v).toLocaleString('en-US')
-    case 'percent':
-      return `${Number(v).toFixed(2)}%`
-    case 'j':
-      return typeof v === 'bigint' ? formatUnits(v, 18) : String(v)
-    case 'address':
-      return typeof v === 'string' && v.startsWith('0x') && v.length > 12
-        ? `${v.slice(0, 6)}…${v.slice(-4)}`
-        : String(v)
-    case 'timestamp': {
-      const n = Number(v)
-      if (!Number.isFinite(n) || n === 0) return String(v)
-      return new Date(n * 1000).toLocaleString('zh-CN', { hour12: false })
-    }
-    case 'bool':
-      return v === true || v === 'true' ? '✅' : '❌'
-    case 'text':
-      return String(v)
-    case 'raw':
-    default: {
-      const fmt = (x: PinValue): unknown => {
-        if (typeof x === 'bigint') return x.toString()
-        if (Array.isArray(x)) return x.map(fmt)
-        if (x && typeof x === 'object') {
-          const o: Record<string, unknown> = {}
-          for (const [k, val] of Object.entries(x as Record<string, PinValue>)) o[k] = fmt(val)
-          return o
-        }
-        return x
-      }
-      return JSON.stringify(fmt(v))
-    }
-  }
-}
-
-// ---------- 参数转换（按 ABI 输入类型） ----------
-
-function coerceArg(v: PinValue, type: string): unknown {
-  if (type === 'bool') return v === true || v === 'true'
-  if (type.startsWith('uint') || type.startsWith('int')) return BigInt(Math.trunc(Number(v)))
-  if (type === 'address') return String(v) as `0x${string}`
-  if (type === 'bytes' || type.startsWith('bytes')) return String(v) as `0x${string}`
-  if (type.endsWith('[]')) return String(v)
-  return String(v)
-}
-
 // ---------- 加载 ----------
-
-// 收集 pin 的全部表达式（args / expr / cond），用于判断依赖
-function pinExprs(p: { args?: string[]; expr?: string; cond?: { expr: string } }): string[] {
-  return [
-    ...(p.args ?? []),
-    ...(p.expr ? [p.expr] : []),
-    ...(p.cond?.expr ? [p.cond.expr] : []),
-  ]
-}
-
-// 判断表达式是否引用了 env 中尚未计算的值（$v 是当前函数返回值，不算外部依赖）
-function needsEnvFlush(p: { args?: string[]; expr?: string; cond?: { expr: string } }, env: PinEnv): boolean {
-  for (const expr of pinExprs(p)) {
-    const refs = expr.match(/\$([\w\u4e00-\u9fa5]+)/g) || []
-    for (const ref of refs) {
-      const name = ref.slice(1)
-      if (name === 'v') continue
-      if (!(name in env)) return true
-    }
-  }
-  return false
-}
 
 async function load() {
   if (loading.value) return
@@ -185,7 +62,7 @@ async function load() {
 
   loading.value = true
   try {
-    const ordered = topoSort(pins)
+    const ordered = topoSort(pins, (label) => console.warn(`[PinPanel] 检测到循环依赖: ${label}`))
     const env: PinEnv = {}
     const abi = props.contract.abi
     const address = props.contract.address
@@ -228,7 +105,7 @@ async function load() {
           env[p.label] = finalValue
 
           if (p.cond) {
-            const condVal = evaluatePinExpr(p.cond.expr, env)
+            const condVal = evaluatePinExpr(p.cond.expr, { ...env, v: raw })
             item.cond = true
             item.condOk = condVal === true || condVal === 'true' || (typeof condVal === 'number' && condVal !== 0)
             item.condThen = p.cond.then

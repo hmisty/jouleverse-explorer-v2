@@ -65,6 +65,17 @@
 
 ### 2.1 v1 路由与 v2 现状对照
 
+> 🔴 **本表是「人读注释版」，不是判据来源。机器判据在
+> [`docs/reference/v1-parity-manifest.json`](./reference/v1-parity-manifest.json)，
+> 由 `npm run check:parity` 强制校验，生成的同源表在
+> [`docs/reference/v1-parity-table.generated.md`](./reference/v1-parity-table.generated.md)。**
+>
+> 为什么分开：本表此前全靠手写维护，已经腐烂过四次（视图漏登 8 个 / 测试基线落后
+> 231、238、4 条 / 状态与路由互相矛盾 / 把 v1 死代码当功能）。手写表可以写下「为什么」，
+> 但它不能当「是否 100% 打勾」的判据——那必须由会失败的检查守住。
+> 下表往下若与 manifest 冲突，**以 manifest 为准**，并请顺手修正本表。
+> 切换判据只看：`npm run check:parity` 输出的「切换就绪」。
+
 | v1 路由 | v1 页面 / 控制器 | v2 对应 | 对等状态 |
 |---|---|---|---|
 | `/#/` | `main.html` / `mainController.js` | `/` `Home.vue` | 🟡 部分（见 §三 A） |

@@ -1,0 +1,169 @@
+{
+  "$comment": [
+    "v2 存量功能面基线（P5-8「v2 存量功能未回退」的判据载体）。",
+    "由 scripts/v2-surface-check.mjs --update 生成，请勿手改。",
+    "只许增不许减：少了路由/视图/资产/合约工具，或地址被改，门禁会红。",
+    "确属有意变更（如合约迁移），必须 --update 并在 PR 描述里写明原因。"
+  ],
+  "updatedAt": "2026-12-04",
+  "summary": {
+    "routes": 20,
+    "views": 22,
+    "designSystem": 6,
+    "coreAssets": 7,
+    "toolboxContracts": 12
+  },
+  "routes": [
+    "/",
+    "/address/:address",
+    "/block/:number",
+    "/blocks",
+    "/contracts",
+    "/core/checkin",
+    "/domains",
+    "/jns",
+    "/jns/:name",
+    "/jnsvote",
+    "/jnsvote/:id",
+    "/tools",
+    "/tools/analytics",
+    "/tools/contract/:key",
+    "/tools/integration",
+    "/tools/merkle",
+    "/tools/multisig",
+    "/tools/receipt",
+    "/tx/:hash",
+    "/validators"
+  ],
+  "views": [
+    "AddressDetail.vue",
+    "Analytics.vue",
+    "BlockDetail.vue",
+    "Blocks.vue",
+    "ContractRegistry.vue",
+    "ContractToolView.vue",
+    "CoreCheckinStats.vue",
+    "CoreIdCheckIn.vue",
+    "CoreIdSection.vue",
+    "Home.vue",
+    "JNSQuery.vue",
+    "JNSVote.vue",
+    "JNSVoteProposalDetail.vue",
+    "JnsDomains.vue",
+    "MerkleProofGenerator.vue",
+    "Multisig.vue",
+    "NetworkReadiness.vue",
+    "ReceiptVerifier.vue",
+    "ToolsHome.vue",
+    "TransactionDetail.vue",
+    "Validators.vue",
+    "WJOperations.vue"
+  ],
+  "designSystem": [
+    "JvActionButton.vue",
+    "JvAmount.vue",
+    "JvHashText.vue",
+    "JvLoading.vue",
+    "JvPageState.vue",
+    "JvStatusTag.vue"
+  ],
+  "coreAssets": [
+    {
+      "key": "coreid",
+      "kind": "erc721",
+      "address": "0x8d214415b9c5F5E4Cf4CbCfb4a5DEd47fb516392"
+    },
+    {
+      "key": "j",
+      "kind": "native",
+      "address": null
+    },
+    {
+      "key": "jns",
+      "kind": "erc721",
+      "address": "0xf8AbF36Bb2dc525b1E566d6B42F6Fd1BB2035b89"
+    },
+    {
+      "key": "jnsvote",
+      "kind": "erc721",
+      "address": "0xEf1f38e95dd7F4FB564535F9317ecB3Bd419DA50"
+    },
+    {
+      "key": "jti",
+      "kind": "erc721",
+      "address": "0x826971d988d7d86Fdc9062A3f63E7b18D32Bc8EB"
+    },
+    {
+      "key": "popbadge",
+      "kind": "erc721",
+      "address": "0xCb1429da13cE40e75519148e796C6D58dD6b1a8E"
+    },
+    {
+      "key": "wj",
+      "kind": "erc20",
+      "address": "0x7fba9BB966189Db8C4fE33B7bf67Bfa24203c6AD"
+    }
+  ],
+  "toolboxContracts": [
+    {
+      "key": "cryptojunks",
+      "address": "0x1b1d15726d64c5027b627138f2bf051cc1EF2680",
+      "category": "eco"
+    },
+    {
+      "key": "flyingj",
+      "address": "0x045B997B5E05DF9795985aB9e6720d94557255BE",
+      "category": "eco"
+    },
+    {
+      "key": "jns",
+      "address": "0xf8AbF36Bb2dc525b1E566d6B42F6Fd1BB2035b89",
+      "category": "eco"
+    },
+    {
+      "key": "jnsdaov",
+      "address": "0x9F57e77585E05CA7Def98f3171F448Fc8eb13A83",
+      "category": "eco"
+    },
+    {
+      "key": "jnsvote",
+      "address": "0xEf1f38e95dd7F4FB564535F9317ecB3Bd419DA50",
+      "category": "eco"
+    },
+    {
+      "key": "jti2",
+      "address": "0x7e722837Ff19BE2687c2089DBf70D064fB9622AE",
+      "category": "eco"
+    },
+    {
+      "key": "jvcore",
+      "address": "0x8d214415b9c5F5E4Cf4CbCfb4a5DEd47fb516392",
+      "category": "core"
+    },
+    {
+      "key": "multisig",
+      "address": "0x3B717119878E2db1AA7df46F5AdcF9766A01706F",
+      "category": "core"
+    },
+    {
+      "key": "planet",
+      "address": "0x9c100856f5C60a3ec87Aa408567304DB2AfC241F",
+      "category": "eco"
+    },
+    {
+      "key": "redpacket",
+      "address": "0x0dc46592ACf76e149B108BDe2E56D8429a2D6046",
+      "category": "core"
+    },
+    {
+      "key": "timelock",
+      "address": "0x628beb88dD440A8c5e4cC89Ab33a041f521e4323",
+      "category": "core"
+    },
+    {
+      "key": "wj",
+      "address": "0x7fba9BB966189Db8C4fE33B7bf67Bfa24203c6AD",
+      "category": "eco"
+    }
+  ]
+}

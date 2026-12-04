@@ -14,7 +14,9 @@
     "test:jvaddress": "node --test tests/jvaddress.test.ts",
     "smoke:proposal-detail": "node scripts/smoke-jnsvote-proposal-detail.mjs",
     "check:roadmap": "node scripts/check-feature-roadmap.ts",
-    "check:baseline": "node scripts/check-test-baseline.ts --run"
+    "check:baseline": "node scripts/check-test-baseline.ts --run",
+    "check:parity": "node scripts/v1-parity-check.mjs",
+    "check:surface": "node scripts/v2-surface-check.mjs"
   },
   "dependencies": {
     "@wagmi/connectors": "^8.0.0",

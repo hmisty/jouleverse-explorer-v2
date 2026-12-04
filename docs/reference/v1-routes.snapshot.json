@@ -1,0 +1,76 @@
+{
+  "source": "/Users/openclaw/git/explorer/app/app.js",
+  "routes": [
+    {
+      "path": "/",
+      "templateUrl": "views/main.html",
+      "controller": "mainCtrl"
+    },
+    {
+      "path": "/block/:blockId",
+      "templateUrl": "views/blockInfos.html",
+      "controller": "blockInfosCtrl"
+    },
+    {
+      "path": "/tx/:transactionId",
+      "templateUrl": "views/transactionInfos.html",
+      "controller": "transactionInfosCtrl"
+    },
+    {
+      "path": "/address/:addressId",
+      "templateUrl": "views/addressInfo.html",
+      "controller": "addressInfoCtrl"
+    },
+    {
+      "path": "/did/:jnsId",
+      "templateUrl": "views/addressInfo.html",
+      "controller": "addressInfoCtrl"
+    },
+    {
+      "path": "/cryptojunks",
+      "templateUrl": "views/junksInfo.html",
+      "controller": "junksInfoCtrl"
+    },
+    {
+      "path": "/cryptojunks/page/:pageId",
+      "templateUrl": "views/junksInfo.html",
+      "controller": "junksInfoCtrl"
+    },
+    {
+      "path": "/cryptojunks/page/:pageId/id/:junkId",
+      "templateUrl": "views/junksInfo.html",
+      "controller": "junksInfoCtrl"
+    },
+    {
+      "path": "/redpacket/:redpacketId",
+      "templateUrl": "views/redpacketInfo.html",
+      "controller": "redpacketInfoCtrl"
+    },
+    {
+      "path": "/redpacket",
+      "templateUrl": "views/redpacketInfo.html",
+      "controller": "redpacketInfoCtrl"
+    },
+    {
+      "path": "/jns/:jnsId",
+      "templateUrl": "views/jnsInfo.html",
+      "controller": "jnsInfoCtrl"
+    },
+    {
+      "path": "/jnsvote",
+      "templateUrl": "views/jnsVoteInfo.html",
+      "controller": "jnsVoteInfoCtrl"
+    },
+    {
+      "path": "/core/checkin",
+      "templateUrl": "views/coreCheckInInfo.html",
+      "controller": "coreCheckInInfoCtrl"
+    }
+  ],
+  "staticToolPages": [
+    "airdrop/merkle-proof-generator.html",
+    "contractx/index.html",
+    "core/index.html",
+    "index.html"
+  ]
+}

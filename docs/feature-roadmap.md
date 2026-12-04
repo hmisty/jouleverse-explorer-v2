@@ -190,7 +190,29 @@
 | **P5-5 链上红包** | 创建（总额 ≤2000 WJ、≤500 个、WJ 授权）+ 红包信息 + 抢（幸运数字 + JTI 资格）+ 复制 | 1.5–2 天 | ⏳ 待开工 |
 | **P5-6 工具集对等** | 合约工具补**事件查询/订阅面板**；补 6 个缺失合约注册（`节点PoS` / `投票权PoS` / `CJDAO多签` / `Timelock0` / `JTI2Config` / `ecofund1`）；**自定义 ABI 交互**（`/tools/custom`）并下线 `contractx` 外链 | 2–3 天 | ⏳ 待开工 |
 | **P5-7 合约验证** | 地址页合约源码展示 + solc Web Worker 编译比对（版本/optimizer/evmVersion 取自部署清单），复现 v1 的 `exactMatch / partialMatch` | 2–3 天 | ⏳ 待开工 |
-| **P5-8 切换就绪** | 全量回归 + v1/v2 双跑逐页对照 + 切换方案（301/302 + 公告） | 1–2 天 | ⏳ 待开工 |
+| **P5-8 切换就绪** | 全量回归 + v1/v2 双跑逐页对照 + 切换方案（301/302 + 公告） | 1–2 天 | 🟡 进行中（判据已可执行，见下） |
+
+> **P5-8 判据已可执行（2026-12-04）**：验收要求「两组回归都过」，此前两组都没有可失败的检查，
+> 「100% 打勾」只能靠手写表自觉——而那份表已经腐烂四次。现补齐为三条命令：
+>
+> | 判据 | 命令 | 现状 |
+> |---|---|---|
+> | ① v1 对等清单 100% 打勾 | `npm run check:parity` | 13 条路由 full 3 / partial 4 / missing 6；工具页 full 1 / partial 2 / missing 1 → **13 项未打勾** |
+> | ② v2 存量功能未回退 | `npm run check:surface` | ✅ 20 路由 / 22 视图 / 6 组件 / 7 资产 / 12 合约工具，无回退 |
+> | ③ 测试基线不腐烂 | `npm run check:baseline` | ✅ 489 条 |
+>
+> 判据载体（机器可读，改清单 = 改判据）：
+> `docs/reference/v1-routes.snapshot.json`（v1 路由快照，13 路由 + 4 工具页）、
+> `docs/reference/v1-parity-manifest.json`（逐条状态 + 缺口）、
+> `docs/reference/v2-surface.baseline.json`（v2 功能面基线）、
+> `docs/reference/v1-parity-table.generated.md`（由清单生成的对照表，带漂移测试）。
+>
+> ⚠️ `missing` 的语义是「**连页面都没有**」。只要 `src/router/index.ts` 出现对应路由，
+> 门禁会强制要求翻成 partial/full。别用「missing + 自由文本理由」绕过——试过，
+> 那是永久免死金牌：PR 一合入理由就变成假话，而门禁照样放行。
+>
+> 剩余工作：① 等 #99~#109 合入并按真实状态翻 partial→full；
+> ② v1/v2 双跑逐页对照（需人工，脚本只能覆盖清单层面）；③ 301/302 切换方案 + 公告。
 
 **P5-1 已完成项（2026-11-20）**：
 
@@ -290,13 +312,14 @@
 | 合约工具 revert 解码 | `tests/revert-decode.spec.ts` 14 条（Error(string) 5 条含 UTF-8/32 字节边界 + Panic 映射 5 条 + 兜底健壮性 2 条 + 边界 2 条）。修复 `ContractTool.vue` 抽取到 `src/utils/revert.ts` 时发现的**真实解码 bug**：`Error(string)` 分支偏移量多算一格，任何标准 revert 消息都解成空串（详见下方教训）| ✅ 已合入 | PR #90 |
 | 全局搜索输入解析 | `tests/search-resolve.spec.ts` 30 条（JNS/HEX/B32/交易/区块号五类 + 无法识别 + 帮助示例自校验）。抽自 `Home.vue handleSearch` 内联分支，改为 `src/utils/search-resolve.ts` 纯函数。修了两个真 bug：① 40 位全数字地址被 `/^\d+$/` 抢走当区块号；② 无法识别时静默 `push('/block/<乱码>')` | ✅ 已合入 | PR #95 |
 | **交易详情四项对等** | 按 `docs/v1-parity-checklist.md` §2.3·C 补 v1 的四个字段：① 区块哈希行（`receipt.blockHash ?? tx.blockHash`，可点进区块页）② 地址标签（`src/utils/address-label.ts`，复用 `toolbox.ts` 12 合约注册表，11 条用例含大小写/空白/未注册不误判）③ ABI 解码切换（`src/utils/abi-decode.ts`，按 4 字节选择器索引 12 份 ABI 后 `viem.decodeFunctionData`，14 条用例含碰撞兜底与解不出返回 null）④ 双单位 Gas 价格与手续费（`src/utils/amount-dual.ts`，`1 J = 1e9 Gwei`，21 条用例含 2^53 精度边界）。另 `src/utils/add-chain.ts` 一键添加主网（EIP-3085 + EIP-3326，切换优先失败再添加，20 条用例覆盖 4902/4001/无钱包） | 🟡 待合入 | 本 PR |
+| **P5-8 判据可执行化** | P5-8「切换就绪」的验收要求两组回归都过，但两组都没有可失败的检查：「v1 对等清单 100% 打勾」依赖手写表（已腐烂四次），「v2 存量未回退」连基线都没有。新增 ① `scripts/v1-parity-check.mjs`（v1 路由快照 vs 活 v1 仓库双向比对 / 清单完备性 / 状态诚实性 / 摘要自洽；`missing` 不许用自由文本理由豁免）② `scripts/v2-surface-check.mjs`（路由·视图·组件·资产·合约地址「只许增不许减」，改地址报高危）③ `--markdown` 让文档表与清单同源。修 3 个自己写出来的缺陷：`.when(` 正则漏换行导致解析 0 条却成功、工具页误从 app.js 取（实为静态文件）、`ready` 字段名装对象导致「切换就绪」恒真。配套 `tests/v1-parity.spec.ts` 41 条 + `tests/v2-surface.spec.ts` 18 条 | ✅ 本分支 | 本 PR |
 | **测试基线一致性门禁** | 治「基线腐烂」第三次复发：`docs/feature-roadmap.md` 的用例数**从未绑定任何会失败的检查**，靠自觉维护，于是 11-10 落后 231 条 / 11-11 落后 238 条 / 11-16 落后 4 条。新增 `scripts/check-test-baseline.ts`：实跑 vitest（JSON reporter）+ node:test（TAP reporter），把 vitest passed / files、node:test passed、合计、以及「计数口径提醒」行的三个数字逐项与文档比对，任一不等即 EXIT 1；测试自身有失败也拒绝给绿灯；文档自身不自洽（合计 ≠ 两项之和）同样拦。配套 `tests/test-baseline-gate.spec.ts` 15 条（正向 3 / 解析失败负向 4 / 数字不符负向 6 / 产物格式负向 2） | ✅ 已合入 | 本 PR |
-**当前基线**（`explorer-v2` 分支 `02c7563`（#89 合入后），2026-11-20 实测）：`npm run build` EXIT 0 / `vitest run` **427 passed**（32 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **430** 条）。
+**当前基线**（`feat/1204-daily` 分支，2026-12-04 实测）：`npm run build` EXIT 0 / `vitest run` **486 passed**（34 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **489** 条）。
 
 > 基线演进：13（PR #51~#54 前）→ **22**（PR #56 theme store 9 条）→ **29**（PR #62 gov-pending-ids 7 条）→ **209**（PR #69 路线图检查器 + 之前各批用例）→ **260**（PR #75 前实测，20 files）→ **267**（PR #77 roadmap-status 7 条，21 files）→ **272**（PR #76 路由可达性净增 2 条 + 部署基线冻结 3 条，22 files）→ **276**（PR #87 补 `tests/jnsvote-guide.spec.ts` 4 条，23 files）→ **290**（`tests/revert-decode.spec.ts` 14 条，24 files）→ **314**（区块详情页对等：`tests/block-detail.spec.ts` 18 条 + `tests/block-detail-view.spec.ts` 6 条，26 files）→ **344**（全局搜索输入解析：`tests/search-resolve.spec.ts` 30 条，27 files）→ **359**（基线门禁 `tests/test-baseline-gate.spec.ts` 15 条，28 files）→ **427**（交易详情四项对等 + 一键添加主网：`tests/address-label.spec.ts` 11 + `tests/abi-decode.spec.ts` 14 + `tests/amount-dual.spec.ts` 21 + `tests/add-chain.spec.ts` 22，32 files）。
 > 上表各项现全部为「已合入」。**2026-10-30 这批（#57/#58/#56/#59）与 2026-11-03 这批（#60/#61/#62）均已全部 merge**；#76 与 #77 于 2026-11-13 合入，#87 于 2026-11-15 合入，#90/#91/#93/#94/#95 于 2026-11-20 合入；open PR 仅剩 **#78**（维持不合入，待作者在独立 repo 落地自持地址表/可安装/补 LICENSE）。
 >
-> ⚠️ 计数口径提醒：`npm test` = vitest **427** + node:test 3 = **430 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
+> ⚠️ 计数口径提醒：`npm test` = vitest **486** + node:test 3 = **489 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
 > ✅ **本行已由 `scripts/check-test-baseline.ts` 强制守护**（2026-11-16 起）。此前它无任何会失败的检查绑定，只能靠自觉，先后腐烂三次（11-10 落后 231 条、11-11 落后 238 条、11-16 落后 4 条）。现规则有牙齿：数字不符 CI 直接红，`npm run check:baseline` 本地可复现。
 
 **两条必须记住的规则**：

@@ -1,0 +1,195 @@
+{
+  "$comment": [
+    "v1 → v2 路由对等清单（机器可读）。人读版本见 docs/v1-parity-checklist.md。",
+    "这份文件是 P5-8『切换就绪』判据的实际载体：切换前要求 status 无 missing / partial。",
+    "status 语义：",
+    "  full    = v2 已具备该 v1 路由的全部功能，gaps 必须为空",
+    "  partial = v2 有对应页面但仍有缺口，gaps 必须逐条列出（可数才可判何时打勾）",
+    "  missing = v2 尚无对应页面，v2Paths 必须为空",
+    "维护纪律：PR 合入并翻转状态时必须同批改这里，否则 scripts/v1-parity-check.mjs 会红。",
+    "本轮（2026-12-04）快照取自主线 explorer-v2 HEAD c216a60：PR #99~#109 均未合入，",
+    "故地址页资产、DID、CryptoJunks、红包、工具集、合约验证一律记为 missing/partial。",
+    "missing 的语义是「连页面都没有」：只要 src/router/index.ts 出现对应路由，本门禁会强制要求翻状态。「页面在但功能没做完」请用 partial 并逐条列 gaps——不要用 missing + 自由文本理由，那会变成永久免死金牌。"
+  ],
+  "snapshotRef": "docs/reference/v1-routes.snapshot.json",
+  "lastVerified": {
+    "date": "2026-12-04",
+    "v2Commit": "c216a60",
+    "note": "11 个 open PR 覆盖 P5-1~P5-7，尚未合入；本清单按主线真实状态登记"
+  },
+  "summary": {
+    "total": 13,
+    "full": 3,
+    "partial": 4,
+    "missing": 6
+  },
+  "summaryStaticTools": {
+    "total": 4,
+    "full": 1,
+    "partial": 2,
+    "missing": 1
+  },
+  "routes": [
+    {
+      "v1Path": "/",
+      "v1Template": "views/main.html",
+      "v2Paths": [
+        "/"
+      ],
+      "status": "partial",
+      "gaps": [
+        "首页免费/保留能量合计：⛔ 已判定不做（v1 语义不成立，见 checklist §二·一 订正注）",
+        "一键添加主网（EIP-3085）：PR #96 已实现待合入"
+      ]
+    },
+    {
+      "v1Path": "/block/:blockId",
+      "v1Template": "views/blockInfos.html",
+      "v2Paths": [
+        "/block/:number"
+      ],
+      "status": "partial",
+      "gaps": [
+        "区块哈希入参：PR #99 待合入（当前仅支持高度）"
+      ]
+    },
+    {
+      "v1Path": "/tx/:transactionId",
+      "v1Template": "views/transactionInfos.html",
+      "v2Paths": [
+        "/tx/:hash"
+      ],
+      "status": "full",
+      "gaps": []
+    },
+    {
+      "v1Path": "/address/:addressId",
+      "v1Template": "views/addressInfo.html",
+      "v2Paths": [
+        "/address/:address"
+      ],
+      "status": "partial",
+      "gaps": [
+        "资产面板 7/11 类（缺 Planet / FlyingJ / JNSDAO V / CryptoJunks 墙）：PR #101 待合入",
+        "新手加油 0.005 J：PR #101 待合入",
+        "WJ 发送 / JNS 转移的 .j 域名解析：PR #100 待合入",
+        "DID 资料链接：随 /did 页缺失（PR #102 待合入）",
+        "合约源码展示 + solc 一致性验证：PR #107 待合入"
+      ]
+    },
+    {
+      "v1Path": "/did/:jnsId",
+      "v1Template": "views/addressInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/did/:name"
+    },
+    {
+      "v1Path": "/cryptojunks",
+      "v1Template": "views/junksInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/cryptojunks"
+    },
+    {
+      "v1Path": "/cryptojunks/page/:pageId",
+      "v1Template": "views/junksInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/cryptojunks"
+    },
+    {
+      "v1Path": "/cryptojunks/page/:pageId/id/:junkId",
+      "v1Template": "views/junksInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/cryptojunks"
+    },
+    {
+      "v1Path": "/redpacket",
+      "v1Template": "views/redpacketInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/redpacket"
+    },
+    {
+      "v1Path": "/redpacket/:redpacketId",
+      "v1Template": "views/redpacketInfo.html",
+      "v2Paths": [],
+      "status": "missing",
+      "expectV2Path": "/redpacket/:id"
+    },
+    {
+      "v1Path": "/jns/:jnsId",
+      "v1Template": "views/jnsInfo.html",
+      "v2Paths": [
+        "/jns/:name"
+      ],
+      "status": "partial",
+      "gaps": [
+        "打赏 endorse（1/2/5/10 + 手动 ≤100 WJ）：PR #102 待合入",
+        "owner-only mint 入口：PR #102 待合入",
+        "转移域名支持 .j 目标：PR #100 待合入"
+      ]
+    },
+    {
+      "v1Path": "/jnsvote",
+      "v1Template": "views/jnsVoteInfo.html",
+      "v2Paths": [
+        "/jnsvote",
+        "/jnsvote/:id"
+      ],
+      "status": "full",
+      "gaps": []
+    },
+    {
+      "v1Path": "/core/checkin",
+      "v1Template": "views/coreCheckInInfo.html",
+      "v2Paths": [
+        "/core/checkin"
+      ],
+      "status": "full",
+      "gaps": []
+    }
+  ],
+  "staticTools": [
+    {
+      "v1Path": "/tools/index.html",
+      "v2Paths": [
+        "/tools"
+      ],
+      "status": "partial",
+      "gaps": [
+        "contractx 仍外链 v1：PR #106 待合入"
+      ]
+    },
+    {
+      "v1Path": "/tools/core/index.html",
+      "v2Paths": [
+        "/tools/contract/:key"
+      ],
+      "status": "partial",
+      "gaps": [
+        "事件查询/订阅面板：PR #106 待合入",
+        "自定义 ABI 工具（/tools/custom）：PR #106 待合入"
+      ]
+    },
+    {
+      "v1Path": "/tools/contractx/index.html",
+      "v2Paths": [],
+      "status": "missing",
+      "gaps": [
+        "PR #106 尚未合入主线，当前仍外链 v1"
+      ],
+      "expectV2Path": "/tools/custom"
+    },
+    {
+      "v1Path": "/tools/airdrop/merkle-proof-generator.html",
+      "v2Paths": [
+        "/tools/merkle"
+      ],
+      "status": "full",
+      "gaps": []
+    }
+  ]
+}

@@ -107,8 +107,8 @@
 > 同类教训：读别人的代码判断「有什么功能」时，要看到**分支是否可达**，不能看到一行 `if` 就算功能存在。
 >
 > ✅ **仍然成立的对等缺口**：v1 的 `40 位 hex 地址`搜索（v2 会误入区块号分支）、无法识别时的**帮助弹层**（v1 列了 5 类示例，体验差距明显）。
-| 顶部「连接账户」+ 网络标识 | `showHideConnect()`，含 chainId 显示、JNS 头像、切网按钮 | 🟡 `App.vue` 有连接按钮与地址，无网络标识/切网入口 |
-| 一键添加 Jouleverse 主网（EIP-3085） | 首页底部按钮 `switchNetwork()`，`wallet_addEthereumChain` 带完整参数 | ❌ **无入口**（仅 `stores/wallet.ts` 连接失败时静默兜底） |
+| 顶部「连接账户」+ 网络标识 | `showHideConnect()`，含 chainId 显示、JNS 头像、切网按钮 | ✅ `App.vue` 补网络徽标（2026-12-06）：主网显示「Jouleverse」不可点；别的已知网络/未知链显示网络名或「链 N」且可点切链；无钱包显示「?」。含 `chainChanged` 联动（`utils/chain-label.ts`）。JNS 头像与切网按钮的视觉位置仍与 v1 不同，语义已对等 |
+| 一键添加 Jouleverse 主网（EIP-3085） | 首页底部按钮 `switchNetwork()`，`wallet_addEthereumChain` 带完整参数 | ✅ 首页按钮（PR #96）+ **手机钱包 -32603 分支**（2026-12-06，v1 源码里 `error.code === 4902 \|\| -32603`，注释「mm mobile has different error code」）；切换/添加后回读 `eth_chainId`，不在 3666 报 mismatch 而非假成功 |
 | 地址标签（`address2tag`） | `deployments.js:getAddressTag()`，区块/交易/地址三页都用 | 🟡 仅 `BlockDetail.vue` 内置本地映射，`TransactionDetail` / `AddressDetail` 没有 |
 | 地址格式三态展示（JVA/B32/HEX） | 地址页顶部同屏展示 | ✅ `AddressDetail.vue` 已做且更好（可切换 + 可选中） |
 | JNS 反查（地址 → 域名） | `getAddressNS()` | ✅ `jvaddress` + `AddressDetail` 主域名展示 |
@@ -120,7 +120,7 @@
 
 | 卡片 | 字段 | v2 `Home.vue` |
 |---|---|---|
-| 区块链实时状态 | 状态文案（🟢 数据正常 / 🔴 数据异常，判据：最新块龄 <60s）+ 最新区块号 | 🟡 有「网络在线/离线」（判据 <300s）+ 最新区块 |
+| 区块链实时状态 | 状态文案（🟢 数据正常 / 🔴 数据异常，判据：最新块龄 <60s）+ 最新区块号 | ✅ 有「网络在线/离线」+ 最新区块；判据 **2026-12-06 从 <300s 收回有推送 60s / 无推送 30s**（实测出块 15.00s，300s≈20 个块，等于指示灯失效）；另拆出 `unknown`（取块失败不再冒充「离线」），见 `utils/network-status.ts` |
 | 稳定运行时间 | `{{updays}}` 年/天 + since block 0 链接 | ✅ 有（`networkUptime`）。**呈现优于 v1**（见判据 6），只需补 block 0 链接 |
 | Free Energy | `free` + `total`（M 单位，`released/used/available` 三分法） | ⛔ **不算缺口，不补**（见下方订正注） |
 | Reserved Energy | `reserved` + `reserved_core` + `reserved_eco` | ⛔ 同上 |

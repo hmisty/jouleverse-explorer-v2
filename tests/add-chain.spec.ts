@@ -9,12 +9,39 @@ import {
   type Eip1193Provider,
 } from '../src/utils/add-chain'
 
-/** 假 provider：按预设脚本逐次返回/抛错，并记录被调用的方法序列 */
-function fakeProvider(script: Array<{ ok: true; value?: unknown } | { ok: false; error: unknown }>) {
+type Step = { ok: true; value?: unknown } | { ok: false; error: unknown }
+
+/**
+ * 假 provider：按预设脚本逐次返回/抛错，并记录被调用的方法序列。
+ *
+ * `eth_chainId` 单独处理：它不消耗脚本，由 `chainId` 选项决定（默认 '0xe52'）。
+ * 理由：切换/添加成功后本实现会回读链 ID 做核验（见 add-chain.ts 头注释 ②），
+ * 若让 eth_chainId 也吃脚本，每个旧用例都要多写一步噪声，反而看不出测的是什么。
+ * 回读结果放在 `chainIdCalls` 里单独计数，需要时断言。
+ */
+function fakeProvider(
+  script: Step[],
+  /**
+   * eth_chainId 的返回值。传数组时按调用次序逐个消费，最后一个重复使用——
+   * 用于「添加网络后钱包真的切过去了」这类会改变链状态的过程。
+   */
+  opts: { chainId?: string | number | null | Array<string | number | null> } = {},
+) {
   const calls: string[] = []
+  const chainIdCalls: string[] = []
+  const seq = Array.isArray(opts.chainId)
+    ? opts.chainId
+    : [opts.chainId === undefined ? '0xe52' : opts.chainId]
+  let c = 0
   let i = 0
   const provider: Eip1193Provider = {
     request: vi.fn(async ({ method }: { method: string }) => {
+      if (method === 'eth_chainId') {
+        chainIdCalls.push(method)
+        const v = seq[Math.min(c++, seq.length - 1)]
+        if (v === null || v === undefined) throw new Error('eth_chainId unsupported')
+        return v
+      }
       calls.push(method)
       const step = script[i++]
       if (!step) throw new Error(`unexpected call #${i}: ${method}`)
@@ -22,7 +49,7 @@ function fakeProvider(script: Array<{ ok: true; value?: unknown } | { ok: false;
       throw step.error
     }),
   }
-  return { provider, calls }
+  return { provider, calls, chainIdCalls }
 }
 
 describe('switchOrAddChain — 已添加该链', () => {
@@ -39,6 +66,39 @@ describe('switchOrAddChain — 已添加该链', () => {
     const req = (provider.request as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(req.method).toBe('wallet_switchEthereumChain')
     expect(req.params).toEqual([{ chainId: '0xe52' }])
+  })
+
+  // resolve 但没真换链：移动端常见。若不核验就会显示「已成功切换」。
+  it('切换 resolve 但回读仍在别的链 → mismatch，**不报成功**', async () => {
+    const { provider } = fakeProvider([{ ok: true }], { chainId: '0x1' })
+    const r = await switchOrAddChain(provider)
+    expect(r).toEqual({ status: 'mismatch', actualChainId: 1 })
+    expect(outcomeMessage(r)).toContain('3666')
+    expect(outcomeMessage(r)).not.toContain('已成功')
+  })
+
+  it('切换成功且回读确实是 3666 → switched', async () => {
+    const { provider, chainIdCalls } = fakeProvider([{ ok: true }], { chainId: '0xe52' })
+    const r = await switchOrAddChain(provider)
+    expect(r).toEqual({ status: 'switched' })
+    expect(chainIdCalls).toHaveLength(1)
+  })
+
+  // 核验本身失败不能变成「操作失败」——不确定 ≠ 失败。
+  it('回读链 ID 不支持（抛错）→ 信任 resolve，仍报 switched', async () => {
+    const { provider } = fakeProvider([{ ok: true }], { chainId: null })
+    const r = await switchOrAddChain(provider)
+    expect(r).toEqual({ status: 'switched' })
+  })
+
+  it('回读返回数值型 chainId 也能识别', async () => {
+    const { provider } = fakeProvider([{ ok: true }], { chainId: 3666 })
+    expect(await switchOrAddChain(provider)).toEqual({ status: 'switched' })
+  })
+
+  it('回读返回无法解析的字符串 → 视为核不出来，信任 resolve', async () => {
+    const { provider } = fakeProvider([{ ok: true }], { chainId: 'not-a-hex' })
+    expect(await switchOrAddChain(provider)).toEqual({ status: 'switched' })
   })
 })
 
@@ -95,6 +155,72 @@ describe('switchOrAddChain — 未添加该链（4902）', () => {
     ])
     const r = await switchOrAddChain(provider)
     expect(r).toEqual({ status: 'error', code: -32603, message: 'Internal error' })
+  })
+
+  // 添加成功但钱包没切过去：同样不能报成功。
+  it('add resolve 但回读仍在别的链 → mismatch', async () => {
+    const { provider } = fakeProvider(
+      [{ ok: false, error: { code: 4902, message: 'Unrecognized chain ID' } }, { ok: true }],
+      { chainId: '0x1' },
+    )
+    expect(await switchOrAddChain(provider)).toEqual({ status: 'mismatch', actualChainId: 1 })
+  })
+})
+
+// ── 2026-12-06 对等补齐：手机钱包在「链未添加」时返回 -32603 而不是 4902 ──
+// v1 源码原注释：`network not added. mm mobile has different error code!`
+describe('switchOrAddChain — 手机钱包的 -32603（v1 对等）', () => {
+  it('-32603 且当前不在 3666 → 当作未添加，自动 addEthereumChain', async () => {
+    const { provider, calls } = fakeProvider(
+      [{ ok: false, error: { code: -32603, message: 'Internal JSON-RPC error' } }, { ok: true }],
+      // 第一次探测：不在 3666；添加成功后钱包切过去了 → 第二次回读 0xe52
+      { chainId: ['0x1', '0xe52'] },
+    )
+    const r = await switchOrAddChain(provider)
+    expect(r).toEqual({ status: 'added' })
+    expect(calls).toEqual(['wallet_switchEthereumChain', 'wallet_addEthereumChain'])
+  })
+
+  it('-32603 但当前已在 3666 → 视为误报，直接 switched，不重复弹添加窗', async () => {
+    const { provider, calls } = fakeProvider(
+      [{ ok: false, error: { code: -32603, message: 'Internal JSON-RPC error' } }],
+      { chainId: '0xe52' },
+    )
+    const r = await switchOrAddChain(provider)
+    expect(r).toEqual({ status: 'switched' })
+    expect(calls).toEqual(['wallet_switchEthereumChain'])
+  })
+
+  it('-32603 且链 ID 核不出来 → 沿用 v1 做法去 add（宁可多弹一次窗，不能卡死）', async () => {
+    const { provider, calls } = fakeProvider(
+      [{ ok: false, error: { code: -32603, message: 'Internal JSON-RPC error' } }, { ok: true }],
+      { chainId: null },
+    )
+    expect(await switchOrAddChain(provider)).toEqual({ status: 'added' })
+    expect(calls).toContain('wallet_addEthereumChain')
+  })
+
+  it('-32603 之后 add 也被用户取消 → rejected', async () => {
+    const { provider } = fakeProvider(
+      [
+        { ok: false, error: { code: -32603, message: 'Internal JSON-RPC error' } },
+        { ok: false, error: { code: 4001, message: 'User rejected' } },
+      ],
+      { chainId: '0x1' },
+    )
+    expect(await switchOrAddChain(provider)).toEqual({ status: 'rejected' })
+  })
+
+  // -32603 比 4902 宽泛得多：不能像 4902 那样无条件 add，否则普通内部错误会变成
+  // 「弹一个添加网络的窗」，用户根本不知道发生了什么。这里锁住「先探测再决定」的行为。
+  it('非 4902/-32603 的错误码不会触发 add（-32000 不被当成未添加）', async () => {
+    const { provider, calls } = fakeProvider(
+      [{ ok: false, error: { code: -32000, message: 'Some other failure' } }],
+      { chainId: '0x1' },
+    )
+    const r = await switchOrAddChain(provider)
+    expect(r.status).toBe('error')
+    expect(calls).toEqual(['wallet_switchEthereumChain'])
   })
 })
 
@@ -190,5 +316,12 @@ describe('outcomeMessage — 每种结局都有可读文案', () => {
     const msg = outcomeMessage({ status: 'error', message: 'nope' })
     expect(msg).toContain('未知错误')
     expect(msg).not.toContain('undefined')
+  })
+
+  it('mismatch 文案给出实际 chainId 并指示手动切换（不能只说「失败了」）', () => {
+    const msg = outcomeMessage({ status: 'mismatch', actualChainId: 137 })
+    expect(msg).toContain('137')
+    expect(msg).toContain('3666')
+    expect(msg).toContain('手动切换')
   })
 })

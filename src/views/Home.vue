@@ -10,9 +10,13 @@
       </div>
 
       <div class="status-bar">
-        <div class="status-pill" :class="{ online: networkStatus === 'online', offline: networkStatus === 'offline' }">
+        <div
+          class="status-pill"
+          :class="{ online: networkStatus === 'online', offline: networkStatus === 'offline' }"
+          :title="statusPillTitle"
+        >
           <span class="dot"></span>
-          <span>{{ networkStatus === 'online' ? '网络在线' : networkStatus === 'offline' ? '网络离线' : '检测中...' }}</span>
+          <span>{{ networkStatusText(networkStatus) }}</span>
         </div>
         <div class="stat-pill" v-if="latestBlock">
           <span class="pill-label">最新区块</span>
@@ -175,6 +179,14 @@ import {
 } from '../utils/search-resolve'
 import { JvLoading, JvPageState, JvHashText } from '../design-system'
 import { switchOrAddChain, outcomeMessage, type Eip1193Provider } from '../utils/add-chain'
+import {
+  describeNetworkStatus,
+  networkStatusText,
+  V1_STALE_THRESHOLD_SECONDS,
+  POLLING_STALE_THRESHOLD_SECONDS,
+  staleBlocks,
+  type NetworkStatus,
+} from '../utils/network-status'
 import { t } from '../i18n'
 
 const router = useRouter()
@@ -190,7 +202,7 @@ interface Block {
   isNew?: boolean
 }
 
-const networkStatus = ref<'online' | 'offline' | 'unknown'>('unknown')
+const networkStatus = ref<NetworkStatus>('unknown')
 const blocks = ref<Block[]>([])
 const latestBlock = ref<Block | null>(null)
 const loading = ref(false)
@@ -217,6 +229,23 @@ const handleAddNetwork = async () => {
 }
 const networkUptime = ref('')
 const wsConnected = ref(false)
+
+/**
+ * 状态 pill 的判据说明。挂在 title 上而不是常驻文字：
+ * 「3 秒前出块」这类信息只在用户怀疑网络时才需要，平时占位置反而噪音。
+ */
+const statusPillTitle = computed(() => {
+  const threshold = wsConnected.value ? V1_STALE_THRESHOLD_SECONDS : POLLING_STALE_THRESHOLD_SECONDS
+  const blocks = staleBlocks(threshold)
+  const mode = wsConnected.value ? '实时推送' : '轮询'
+  if (networkStatus.value === 'offline') {
+    return `超过 ${threshold} 秒（约 ${blocks} 个块）没有新块，按${mode}判据视为离线`
+  }
+  if (networkStatus.value === 'unknown') {
+    return '尚未取到最新区块时间戳'
+  }
+  return `${mode}判据：${threshold} 秒（约 ${blocks} 个块）内有新块即在线`
+})
 
 let unwatchBlocks: (() => void) | null = null
 
@@ -305,8 +334,14 @@ const fetchLatestBlocks = async () => {
         gasUsed: fetched[0].gasUsed,
         size: fetched[0].size,
       }
-      const diff = Math.floor(Date.now() / 1000) - Number(fetched[0].timestamp)
-      networkStatus.value = diff < 300 ? 'online' : 'offline'
+      // 判据见 utils/network-status.ts：有 WS 推送时用 v1 的 60s，
+      // 没有推送时放宽到 2 个出块周期（30s）。原来这里写死 300s，
+      // 相当于 20 个块不出才变红——指示灯基本没有信息量。
+      networkStatus.value = describeNetworkStatus({
+        latestBlockTimestamp: Number(fetched[0].timestamp),
+        now: Math.floor(Date.now() / 1000),
+        hasLivePush: wsConnected.value,
+      })
     }
     blocks.value = fetched.filter(Boolean).map(b => ({
       number: Number(b!.number),

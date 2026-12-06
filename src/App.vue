@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   NConfigProvider,
   NMessageProvider,
@@ -9,9 +9,65 @@ import {
 } from 'naive-ui'
 import { useWalletStore } from './stores/wallet'
 import { useThemeStore } from './stores/theme'
+import { describeChain, chainBadgeTitle, type ChainBadge } from './utils/chain-label'
+import { switchOrAddChain, outcomeMessage, type Eip1193Provider } from './utils/add-chain'
 
 const walletStore = useWalletStore()
 const themeStore = useThemeStore()
+
+/**
+ * 顶部网络徽标（v1 `showHideConnect()` 对等）。
+ *
+ * v2 原来头部不显示网络。用户在钱包停在别的链时看不出异常——只读数据走我们自己的
+ * RPC，与钱包在哪条链无关，直到发起写操作才失败。v1 把这个信号放在页头常驻。
+ */
+const rawChainId = ref<string | number | null>(null)
+const badge = computed<ChainBadge>(() => describeChain(rawChainId.value))
+const badgeTitle = computed(() => chainBadgeTitle(badge.value))
+const chainSwitching = ref(false)
+
+type EthProvider = Eip1193Provider & {
+  on?: (event: string, handler: (...args: unknown[]) => void) => void
+  removeListener?: (event: string, handler: (...args: unknown[]) => void) => void
+}
+
+const ethProvider = (): EthProvider | undefined =>
+  (globalThis as { ethereum?: EthProvider }).ethereum
+
+const readChainId = async () => {
+  const provider = ethProvider()
+  if (!provider?.request) return
+  try {
+    rawChainId.value = (await provider.request({ method: 'eth_chainId' })) as string
+  } catch {
+    // 钱包拒绝 / 未解锁：保持原值，徽标退回 '?'，不把探测失败当错误弹给用户
+    rawChainId.value = null
+  }
+}
+
+/**
+ * `chainChanged` 必须监听：用户在钱包里手动切链时，页面若不同步更新，
+ * 徽标会一直显示旧网络——那比不显示更糟（显示错误的信息胜过没有信息）。
+ */
+const onChainChanged = (chainId: unknown) => {
+  rawChainId.value = typeof chainId === 'string' || typeof chainId === 'number' ? chainId : null
+}
+
+const handleChainBadgeClick = async () => {
+  if (badge.value.action !== 'switch' || chainSwitching.value) return
+  chainSwitching.value = true
+  try {
+    const outcome = await switchOrAddChain(ethProvider())
+    if (outcome.status === 'switched' || outcome.status === 'added') {
+      await readChainId()
+    } else if (outcome.status !== 'rejected') {
+      // 取消不打扰；其余结局（含 mismatch）都要告诉用户，否则他不知道还没切成功
+      walletStore.connectionError = outcomeMessage(outcome)
+    }
+  } finally {
+    chainSwitching.value = false
+  }
+}
 
 const handleConnect = async () => {
   try {
@@ -28,6 +84,15 @@ const handleDisconnect = async () => {
 onMounted(() => {
   // 恢复已连接状态：等待钱包 provider 就绪 + reconnect 静默恢复（不弹窗）
   walletStore.restoreConnection()
+
+  // 网络徽标：先读一次，再挂 chainChanged 监听（用户手动切链时同步）
+  // provider 注入有延迟，这里不阻塞：读不到就显示 '?'，等 chainChanged 或下次加载再补。
+  void readChainId()
+  ethProvider()?.on?.('chainChanged', onChainChanged)
+})
+
+onUnmounted(() => {
+  ethProvider()?.removeListener?.('chainChanged', onChainChanged)
 })
 </script>
 
@@ -57,6 +122,18 @@ onMounted(() => {
                 </div>
 
                 <div class="header-right">
+                  <!-- 网络徽标（v1 对等）：链不对时它本身就是切链入口 -->
+                  <button
+                    class="chain-badge"
+                    :class="`chain-${badge.kind}`"
+                    :title="badgeTitle"
+                    :disabled="badge.action !== 'switch' || chainSwitching"
+                    @click="handleChainBadgeClick"
+                  >
+                    <span class="chain-dot"></span>
+                    <span>{{ chainSwitching ? '切换中…' : badge.label }}</span>
+                  </button>
+
                   <!-- 主题切换 -->
                   <button
                     class="btn-theme"
@@ -233,6 +310,60 @@ onMounted(() => {
 }
 
 .btn-theme:focus-visible {
+  outline: 2px solid var(--jv-brand);
+  outline-offset: 2px;
+}
+
+/* 网络徽标（v1 `[connNet]` 对等）
+   - 用 pill 形状跟随现有 status-pill 语言，不做成独立面板占位；
+   - 只有「该切链」时才可点，正常状态是 disabled 的纯信息元素，
+     避免用户在网络已经正确时反复点它。 */
+.chain-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--jv-radius-full);
+  border: 1px solid var(--jv-border);
+  background: transparent;
+  color: var(--jv-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: color var(--jv-duration-fast) var(--jv-ease),
+              border-color var(--jv-duration-fast) var(--jv-ease),
+              background var(--jv-duration-fast) var(--jv-ease);
+}
+
+.chain-badge:disabled { cursor: default; }
+
+.chain-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* 正常：低调，不抢视线 */
+.chain-expected { color: var(--jv-success); border-color: color-mix(in srgb, var(--jv-success) 35%, transparent); }
+
+/* 网络不对：用「警告」而不是「错误」——这是可一键修复的状态，不是故障 */
+.chain-other-known,
+.chain-unknown {
+  color: var(--jv-warning, #d97706);
+  border-color: color-mix(in srgb, var(--jv-warning, #d97706) 45%, transparent);
+  background: color-mix(in srgb, var(--jv-warning, #d97706) 10%, transparent);
+  cursor: pointer;
+}
+.chain-other-known:hover,
+.chain-unknown:hover { border-color: var(--jv-warning, #d97706); }
+
+/* 没有钱包环境：中性灰，别用红色吓人 */
+.chain-absent { color: var(--jv-text-muted); opacity: 0.75; }
+
+.chain-badge:focus-visible {
   outline: 2px solid var(--jv-brand);
   outline-offset: 2px;
 }

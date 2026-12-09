@@ -187,7 +187,7 @@
 
 | 批次 | 内容 | 预估 | 状态 |
 |---|---|---|---|
-| **P5-1 浏览基础对等** | ~~首页 Free/Reserved Energy 四宫格~~（⛔ 撤销，见下）、一键添加主网（EIP-3085）、全局搜索补全（五类输入 + 帮助弹层）、区块详情（确认数 + extraData + 交易输入数据 + **区块哈希入参**）、交易详情（区块哈希 + **ABI 解码切换** + 地址标签 + gasPrice 双单位） | 1.5–2 天 | ✅ 已完成 |
+| **P5-1 浏览基础对等** | ~~首页 Free/Reserved Energy 四宫格~~（⛔ 撤销，见下）、一键添加主网（EIP-3085）、全局搜索补全（五类输入 + 帮助弹层）、区块详情（确认数 + extraData + 交易输入数据 + **区块哈希入参**）、交易详情（区块哈希 + **ABI 解码切换** + 地址标签 + gasPrice 双单位） | 1.5–2 天 | ✅ 完成（#96 / #99 合入；12-09 复核补记地址页标签） |
 | **P5-2 地址页对等** | 资产面板补 Planet / FlyingJ / JNSDAO V（含 npub）/ CryptoJunks 墙；「新手加油 0.005 J」；WJ 发送与 JNS 转移支持 `.j` 解析 | 1.5–2 天 | ⏳ 待开工 |
 | **P5-3 JNS 对等** | `/#/did/:name` DID 页；打赏 endorse（1/2/5/10 + 手动 ≤100 WJ）；owner-only mint 入口 | 1–1.5 天 | ⏳ 待开工 |
 | **P5-4 CryptoJunks** | 全量浏览页：supply 状态 / 分页（100 一页）/ 铭文墙 / 标注说明 / 静态统计表 | 1–1.5 天 | ⏳ 待开工 |
@@ -196,7 +196,7 @@
 | **P5-7 合约验证** | 地址页合约源码展示 + solc Web Worker 编译比对（版本/optimizer/evmVersion 取自部署清单），复现 v1 的 `exactMatch / partialMatch` | 2–3 天 | ⏳ 待开工 |
 | **P5-8 切换就绪** | 全量回归 + v1/v2 双跑逐页对照 + 切换方案（301/302 + 公告） | 1–2 天 | ⏳ 待开工 |
 
-**P5-1 已完成项（2026-11-20 ~ 11-21，批次已完成）**：
+**P5-1 已完成项（2026-11-20 ~ 11-21 合入，批次已完成；2026-12-09 复核后补记最后两项）**：
 
 - ✅ 全局搜索五类输入解析（`src/utils/search-resolve.ts`，PR #95）——并修了两个实际 bug：
   - 40 位全数字地址被 `/^\d+$/` 抢走当区块号（`1234567890…` 这类合法地址搜不到）；
@@ -208,13 +208,22 @@
 - ✅ 首页最新区块补 `size` 字段（卡片式布局不回退，三个短数值紧凑横排）
 - ✅ 区块详情：确认数 / extraData / 交易输入数据（PR #93）
 - ⛔ 首页能量合计**撤销**（PR #92 已关闭）——`used` ≠ 流通、`available` ≠ 锁中，v1 语义站不住
-- ✅ 一键添加主网（EIP-3085，切换优先、4902 才自动添加），PR #96；网络名于 #98 校正为 `Jouleverse`（不带 Mainnet 后缀，见下）
+- ✅ 一键添加主网（EIP-3085，切换优先、4902/-32603 才自动添加），PR #96；网络名于 #98 校正为 `Jouleverse`（不带 Mainnet 后缀，见下）
 - ✅ 交易详情：区块哈希行 / ABI 解码切换 / 地址标签 / 双单位，PR #96
-- ✅ 区块详情支持**区块哈希入参**（v1 `/#/block/:blockId` 双入参语义，`src/utils/block-param.ts`），本 PR
+- ✅ 区块详情支持**区块哈希入参**（v1 `/#/block/:blockId` 双入参语义，`src/utils/block-param.ts`），PR #99
   - 顺带修掉一条**生产死链**：交易详情的「区块哈希」行点过去必「未找到」，因为区块页一律 `BigInt()` 当高度
 - ✅ 网络名统一为 `Jouleverse`（PR #98）——`config/chain.ts` 曾与 `stores/wallet.ts` 同链两个名字，
   而它会被写进「接入清单」JSON 下载给外部接入方；`wallet_addEthereumChain` 按 chainName 建条目，
   名字不同会被钱包当成另一条新链，导致用户网络列表出现两个 Jouleverse
+- ✅ 地址标签补到地址页转账记录（2026-12-09，PR #114）——此前只有交易/区块两页接了
+  `AddressWithLabel`，`AddressDetail` 的发送者/接收者仍是裸地址，与 v1 三页都有 tag 不符。
+  新增 `tests/address-label-wiring.spec.ts` 守「工具存在 ≠ 视图在用」这类断链。
+
+> 📌 **2026-12-09 复核说明**：上面 EIP-3085 与交易详情两项自 11-20 起就是已完成状态，但本文档记了 19 天「⏳」。
+> 原因是当时的验收口径看的是「util/组件存不存在」，而不是「视图有没有接线」——
+> 同一份清单里 `docs/v1-parity-checklist.md` §二 也把 EIP-3085 记成「❌ 无入口」，
+> 实际 `Home.vue:69` 的按钮一直都在。本次按代码逐项复核后改判，并记下这条口径教训：
+> **对等判据必须落在「用户能看到的那个视图」上，落在 util 上会系统性高估或低估。**
 
 **每批硬性门禁**：`npm run build` EXIT 0（非 `vue-tsc --noEmit`）/ `npm test` 全绿 / `check-feature-roadmap.ts` 通过 / 新增纯逻辑配 spec 且做反向验证 / 真实链验证记录进 PR / 有 UI 改动做双主题验证。
 
@@ -301,12 +310,12 @@
 | **交易详情四项对等** | 按 `docs/v1-parity-checklist.md` §2.3·C 补 v1 的四个字段：① 区块哈希行（`receipt.blockHash ?? tx.blockHash`，可点进区块页）② 地址标签（`src/utils/address-label.ts`，复用 `toolbox.ts` 12 合约注册表，11 条用例含大小写/空白/未注册不误判）③ ABI 解码切换（`src/utils/abi-decode.ts`，按 4 字节选择器索引 12 份 ABI 后 `viem.decodeFunctionData`，14 条用例含碰撞兜底与解不出返回 null）④ 双单位 Gas 价格与手续费（`src/utils/amount-dual.ts`，`1 J = 1e9 Gwei`，21 条用例含 2^53 精度边界）。另 `src/utils/add-chain.ts` 一键添加主网（EIP-3085 + EIP-3326，切换优先失败再添加，20 条用例覆盖 4902/4001/无钱包） | ✅ 已合入 | PR #96 |
 | **区块详情支持区块哈希入参** | 对等 v1 `blockInfosController.js:71` 的 `web3.eth.getBlock($routeParams.blockId)` —— web3 0.x 的 getBlock 同时接受区块号与 32 字节哈希，v1 的 `/#/block/:blockId` 本来就是双入参。v2 一直 `BigInt(props.number)` 当高度用，于是**交易详情页的「区块哈希」行（PR #96 加的 `JvHashText type="block"`）点过去必然「未找到」——生产上的一条死链**。新增 `src/utils/block-param.ts` 纯函数（17 条用例：区块号/带与不带 0x 的哈希/大小写归一化/64 位全数字按哈希/63 与 65 位不算哈希/空与非数字非哈希/负数/null 容错）+ 视图 5 条（哈希走 `blockHash` 查询且不传 `blockNumber`、裸哈希补齐前缀、区块号仍走原分支、参数无效时不发 RPC、报错文案不再把哈希当高度拼成「区块 #0x…」）。反向注入三组均部分红：哈希分支改回当高度 → 6 failed（正是哈希相关 6 条）、去掉参数无效早退 → 1 failed（正是「不发 RPC」那条）、长度判定放宽到 60 位 → 1 failed（正是 63/65 位那条）。真实链验证 `scripts/smoke-block-by-hash.mjs` 10 项全过，含「显式复现改动前 `BigInt(hash)` 必抛错」 | 🟡 待合入 | 本 PR |
 | **测试基线一致性门禁** | 治「基线腐烂」第三次复发：`docs/feature-roadmap.md` 的用例数**从未绑定任何会失败的检查**，靠自觉维护，于是 11-10 落后 231 条 / 11-11 落后 238 条 / 11-16 落后 4 条。新增 `scripts/check-test-baseline.ts`：实跑 vitest（JSON reporter）+ node:test（TAP reporter），把 vitest passed / files、node:test passed、合计、以及「计数口径提醒」行的三个数字逐项与文档比对，任一不等即 EXIT 1；测试自身有失败也拒绝给绿灯；文档自身不自洽（合计 ≠ 两项之和）同样拦。配套 `tests/test-baseline-gate.spec.ts` 15 条（正向 3 / 解析失败负向 4 / 数字不符负向 6 / 产物格式负向 2） | ✅ 已合入 | 本 PR |
-**当前基线**（`explorer-v2` 分支，2026-12-07 在「#99~#112 全 13 个 PR 合并演练栈」上实测）：`npm run build` EXIT 0 / `vitest run` **1337 passed**（77 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **1340** 条）。
+**当前基线**（`explorer-v2` 主线，合入 #113 合并栈 + #114 后实测）：`npm run build` EXIT 0 / `vitest run` **1341 passed**（78 files）/ `node --test tests/jvaddress.test.ts` **3 passed**（合计 **1344** 条）。
 
 > 基线演进：13（PR #51~#54 前）→ **22**（PR #56 theme store 9 条）→ **29**（PR #62 gov-pending-ids 7 条）→ **209**（PR #69 路线图检查器 + 之前各批用例）→ **260**（PR #75 前实测，20 files）→ **267**（PR #77 roadmap-status 7 条，21 files）→ **272**（PR #76 路由可达性净增 2 条 + 部署基线冻结 3 条，22 files）→ **276**（PR #87 补 `tests/jnsvote-guide.spec.ts` 4 条，23 files）→ **290**（`tests/revert-decode.spec.ts` 14 条，24 files）→ **314**（区块详情页对等：`tests/block-detail.spec.ts` 18 条 + `tests/block-detail-view.spec.ts` 6 条，26 files）→ **344**（全局搜索输入解析：`tests/search-resolve.spec.ts` 30 条，27 files）→ **359**（基线门禁 `tests/test-baseline-gate.spec.ts` 15 条，28 files）→ **427**（交易详情四项对等 + 一键添加主网：`tests/address-label.spec.ts` 11 + `tests/abi-decode.spec.ts` 14 + `tests/amount-dual.spec.ts` 21 + `tests/add-chain.spec.ts` 22，32 files）→ **450**（区块哈希入参：`tests/block-param.spec.ts` 17 + `tests/block-detail-view.spec.ts` 补 6，33 files）。
 > 上表各项现全部为「已合入」。**2026-10-30 这批（#57/#58/#56/#59）与 2026-11-03 这批（#60/#61/#62）均已全部 merge**；#76 与 #77 于 2026-11-13 合入，#87 于 2026-11-15 合入，#90/#91/#93/#94/#95 于 2026-11-20 合入；open PR 仅剩 **#78**（维持不合入，待作者在独立 repo 落地自持地址表/可安装/补 LICENSE）。
 >
-> ⚠️ 计数口径提醒：`npm test` = vitest **1337** + node:test 3 = **1340 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
+> ⚠️ 计数口径提醒：`npm test` = vitest **1341** + node:test 3 = **1344 条**。写 PR 描述或文档时别只抄 vitest 数字又说「npm test N passed」——PR #62 描述里写「vitest 22 passed」就是这个错（当时实际已是 29）。
 > ✅ **本行已由 `scripts/check-test-baseline.ts` 强制守护**（2026-11-16 起）。此前它无任何会失败的检查绑定，只能靠自觉，先后腐烂三次（11-10 落后 231 条、11-11 落后 238 条、11-16 落后 4 条）。现规则有牙齿：数字不符 CI 直接红，`npm run check:baseline` 本地可复现。
 
 **两条必须记住的规则**：

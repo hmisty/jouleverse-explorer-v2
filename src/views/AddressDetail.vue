@@ -157,7 +157,10 @@
       <div class="panel">
         <h2>📜 代币转账记录</h2>
         <div class="tx-toolbar">
-          <span v-if="txLogsLoaded && !txLoadError" class="tx-count">{{ totalTxs }} 笔记录（仅代币转账，不含原生 J）</span>
+          <span v-if="txLogsLoaded && !txLoadError && txQueryStatus === 'partial'" class="tx-count warn">
+            至少 {{ totalTxs }} 笔记录（{{ failedSidesLabel }}查询失败，数据不完整）
+          </span>
+          <span v-else-if="txLogsLoaded && !txLoadError" class="tx-count">{{ totalTxs }} 笔记录（仅代币转账，不含原生 J）</span>
           <span v-else-if="txLoadError" class="tx-count error">加载失败</span>
           <span v-else class="tx-count muted">查询中...</span>
           <div class="pagination">
@@ -204,9 +207,9 @@
 
         <JvPageState
           v-else-if="txLogsLoaded"
-          :type="txLoadError ? 'network-error' : 'empty'"
-          :title="txLoadError ? '转账记录加载失败' : '暂无代币转账记录'"
-          :description="txLoadError ? '请刷新页面重试' : '该地址在最近的区块中无交易记录'"
+          :type="txLoadError ? 'network-error' : (txQueryStatus === 'partial' ? 'network-error' : 'empty')"
+          :title="txLoadError ? '转账记录加载失败' : (txQueryStatus === 'partial' ? '转账记录可能不完整' : '暂无代币转账记录')"
+          :description="txLoadError ? '请刷新页面重试' : (txQueryStatus === 'partial' ? failedSidesLabel + '记录查询失败，请刷新页面重试' : '该地址在最近的区块中无交易记录')"
         />
       </div>
 
@@ -238,6 +241,7 @@ import { publicClient } from '../config/client'
 import { encodeJVA, detectAddressFormat, normalizeToHex } from '../utils/jvaddress'
 import { JvLoading, JvPageState, JvHashText, JvActionButton } from '../design-system'
 import { initTimeCache, getCalibratedYearBlockRange, getAvailableYears, getAvgBlockTime } from '../utils/timestamp-to-block'
+import { mergeTransferLogs, type TransferDirectionResult, type TransferQueryStatus } from '../utils/transfer-log-merge'
 import { decideNewbieGas, NEWBIE_GAS_AMOUNT_J } from '../utils/newbie-gas'
 import { useWalletStore } from '../stores/wallet'
 import { t } from '../i18n'
@@ -356,6 +360,11 @@ const totalTxs = ref(0)
 const availableYears = ref<number[]>([])
 const txLogsLoaded = ref(false)
 const txLoadError = ref(false)
+// 'partial' = 转入/转出只看查到一侧（另一侧 RPC 失败）→ 记录数**不完整**，必须明示
+const txQueryStatus = ref<TransferQueryStatus>('ok')
+const txFailedSides = ref<Array<'out' | 'in'>>([])
+const failedSidesLabel = computed(() =>
+  txFailedSides.value.map((side) => (side === 'out' ? '转出' : '转入')).join('、'))
 
 const hasPrevYear = computed(() => availableYears.value.length > 0 && currentYear.value > availableYears.value[0])
 const hasNextYear = computed(() => availableYears.value.length > 0 && currentYear.value < availableYears.value[availableYears.value.length - 1])
@@ -438,6 +447,8 @@ const loadTransactions = async (year: number, seq = loadSeq) => {
   transactions.value = []
   txLogsLoaded.value = false
   txLoadError.value = false
+  txQueryStatus.value = 'ok'
+  txFailedSides.value = []
 
   try {
     // 初始化时间缓存（用最新区块校准平均出块时间）
@@ -468,39 +479,38 @@ const loadTransactions = async (year: number, seq = loadSeq) => {
     const rpcRequest = (publicClient.transport as any).request.bind(publicClient.transport)
     const toHex = (n: bigint) => '0x' + n.toString(16)
 
+    // 两侧各自隔离异常，但**失败要可见**：`.catch(() => [])` 会把 RPC 报错静默成
+    // 「空数组」，单侧失败时页面照样显示「X 笔记录」，用户拿到的是一份缺了一半的
+    // 转账历史（最坏时「0 笔」）。这里记下失败方向，交给 mergeTransferLogs 判定
+    // ok / partial / failed，视图按 partial 明示「可能不完整」。
+    const settle = async (params: Record<string, unknown>): Promise<TransferDirectionResult> => {
+      try {
+        const logs = await rpcRequest({ method: 'eth_getLogs', params: [params] })
+        return { logs: Array.isArray(logs) ? logs : [], failed: false }
+      } catch (e) {
+        console.warn('eth_getLogs 失败:', e)
+        return { logs: [], failed: true }
+      }
+    }
+
     const [outResult, inResult] = await Promise.all([
-      rpcRequest({
-        method: 'eth_getLogs',
-        params: [{
-          address: TOKEN_CONTRACTS,
-          topics: [TRANSFER_SIG, paddedAddr, null],
-          fromBlock: toHex(fromBlock),
-          toBlock: toHex(toBlock),
-        }],
-      }).catch(() => [] as any[]),
-      rpcRequest({
-        method: 'eth_getLogs',
-        params: [{
-          address: TOKEN_CONTRACTS,
-          topics: [TRANSFER_SIG, null, paddedAddr],
-          fromBlock: toHex(fromBlock),
-          toBlock: toHex(toBlock),
-        }],
-      }).catch(() => [] as any[]),
+      settle({ address: TOKEN_CONTRACTS, topics: [TRANSFER_SIG, paddedAddr, null], fromBlock: toHex(fromBlock), toBlock: toHex(toBlock) }),
+      settle({ address: TOKEN_CONTRACTS, topics: [TRANSFER_SIG, null, paddedAddr], fromBlock: toHex(fromBlock), toBlock: toHex(toBlock) }),
     ])
     if (isStale(seq)) return
-    const outLogs: any[] = outResult
-    const inLogs: any[] = inResult
 
-    // 去重（同一笔 tx 可能同时触发转入+转出）
-    const seen = new Set<string>()
-    const allLogs = [...outLogs, ...inLogs].filter(log => {
-      if (seen.has(log.transactionHash)) return false
-      seen.add(log.transactionHash)
-      return true
-    })
-    // 按区块号降序排列
-    allLogs.sort((a, b) => Number(b.blockNumber) - Number(a.blockNumber))
+    const merged = mergeTransferLogs(outResult, inResult)
+    txQueryStatus.value = merged.status
+    txFailedSides.value = merged.failedSides
+    if (merged.status === 'failed') {
+      // 两个方向都失败：这是「加载失败」，不是「该地址没有交易」
+      transactions.value = []
+      totalTxs.value = 0
+      txLogsLoaded.value = false
+      txLoadError.value = true
+      return
+    }
+    const allLogs: any[] = merged.logs
 
     totalTxs.value = allLogs.length
 
@@ -852,6 +862,7 @@ function reloadAddressData() {
 
 .tx-count { font-size: 0.875rem; color: var(--jv-text-secondary); }
 .tx-count.error { color: var(--jv-error); }
+.tx-count.warn { color: var(--jv-warning, #b26a00); }
 
 .tx-scope-note {
   font-size: 0.8rem;
